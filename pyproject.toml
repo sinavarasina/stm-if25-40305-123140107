@@ -1,14 +1,13 @@
 [project]
 name = "multimedia-uv"
 version = "0.1.0"
-description = "Add your description here"
+description = "Workspace tugas Sistem Teknologi Multimedia (IF25-40305) dengan uv dan JupyterLab"
 readme = "README.md"
 authors = [
     { name = "Varasina Farmadani", email = "sina@sinanonym.my.id" }
 ]
 requires-python = ">=3.12"
 dependencies = [
-    "ipykernel>=7.3.0",
     "librosa>=1.0.0",
     "matplotlib>=3.11.2",
     "moviepy>=2.2.1",
@@ -16,12 +15,17 @@ dependencies = [
     "opencv-python>=5.0.0.93",
     "pillow>=11.3.0",
     "soundfile>=0.14.0",
-    "umpy>=0.1.0",
+]
+
+[dependency-groups]
+dev = [
+    "ipykernel>=7.3.0",
+    "jupyterlab>=4.6.6",
 ]
 
 [project.scripts]
 multimedia-uv = "multimedia_uv:main"
 
 [build-system]
-requires = ["uv_build>=0.12.12,<0.13.0"]
+requires = ["uv_build>=0.13.9,<0.14.0"]
 build-backend = "uv_build"
