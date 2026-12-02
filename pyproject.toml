@@ -21,6 +21,9 @@ dependencies = [
 dev = [
     "ipykernel>=7.3.0",
     "jupyterlab>=4.6.6",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+    "ty>=1.0.0",
 ]
 
 [project.scripts]
@@ -29,3 +32,27 @@ multimedia-uv = "multimedia_uv:main"
 [build-system]
 requires = ["uv_build>=0.13.9,<0.14.0"]
 build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+pythonpath = ["03_respiratory_tracking/python"]
+testpaths = ["03_respiratory_tracking/python/tests"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+include = [
+    "src/**/*.py",
+    "03_respiratory_tracking/python/**/*.py",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ty.environment]
+extra-paths = ["03_respiratory_tracking/python"]
+
+[tool.ty.src]
+include = [
+    "src",
+    "03_respiratory_tracking/python",
+]
