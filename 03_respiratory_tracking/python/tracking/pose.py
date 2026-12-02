@@ -1,8 +1,9 @@
-import math
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 
-from contracts import FrameOutput, PoseLandmark, TrackedPoint
-from signal_proc import RespiratoryAnalyzer
+import numpy as np
+from contracts import FrameOutput, PoseLandmark, TrackedPoint, make_frame_output
+from signal_proc import AnalyzerState, analyze_sample
 
 LEFT_SHOULDER_IDX = 11
 RIGHT_SHOULDER_IDX = 12
@@ -10,68 +11,50 @@ MIN_VISIBILITY = 0.5
 MIN_SHOULDER_WIDTH = 1e-3
 
 
-class PoseTracker:
+@dataclass
+class PoseState:
+    analyzer: AnalyzerState = field(default_factory=AnalyzerState)
+
+
+def step_pose(
+    state: PoseState,
+    timestamp_ms: float,
+    pose_landmarks: Sequence[PoseLandmark] | None,
+    fps: float,
+) -> FrameOutput:
     """Metode B (Pose): ekstraksi gerak vertikal bahu dari landmark 11 dan 12."""
+    if not pose_landmarks or len(pose_landmarks) <= RIGHT_SHOULDER_IDX:
+        return make_frame_output("no_target", "Bahu belum terdeteksi.", fps)
 
-    def __init__(self) -> None:
-        self._analyzer = RespiratoryAnalyzer()
+    left = pose_landmarks[LEFT_SHOULDER_IDX]
+    right = pose_landmarks[RIGHT_SHOULDER_IDX]
+    if left["visibility"] < MIN_VISIBILITY or right["visibility"] < MIN_VISIBILITY:
+        return make_frame_output(
+            "no_target", "Pastikan kedua bahu terlihat jelas.", fps
+        )
 
-    def reset(self) -> None:
-        self._analyzer.reset()
+    p_left = np.array([left["x"], left["y"]], dtype=np.float64)
+    p_right = np.array([right["x"], right["y"]], dtype=np.float64)
+    shoulder_width = float(np.linalg.norm(p_left - p_right))
+    if shoulder_width < MIN_SHOULDER_WIDTH:
+        return make_frame_output("no_target", "Posisi bahu tidak valid.", fps)
 
-    def process(
-        self,
-        timestamp_ms: float,
-        pose_landmarks: Sequence[PoseLandmark] | None,
-        fps: float,
-    ) -> FrameOutput:
-        if not pose_landmarks or len(pose_landmarks) <= RIGHT_SHOULDER_IDX:
-            return self._no_target("Bahu belum terdeteksi.", fps)
+    # Dibalik (-y) agar bahu naik = positif, dinormalisasi terhadap lebar bahu.
+    y_mid = float(0.5 * (p_left[1] + p_right[1]))
+    analysis = analyze_sample(
+        state.analyzer, timestamp_ms / 1000.0, -y_mid / shoulder_width
+    )
 
-        left = pose_landmarks[LEFT_SHOULDER_IDX]
-        right = pose_landmarks[RIGHT_SHOULDER_IDX]
-
-        if left["visibility"] < MIN_VISIBILITY or right["visibility"] < MIN_VISIBILITY:
-            return self._no_target("Pastikan kedua bahu terlihat jelas.", fps)
-
-        lx, ly = float(left["x"]), float(left["y"])
-        rx, ry = float(right["x"]), float(right["y"])
-
-        shoulder_width = math.hypot(lx - rx, ly - ry)
-        if shoulder_width < MIN_SHOULDER_WIDTH:
-            return self._no_target("Posisi bahu terlalu dekat atau tidak valid.", fps)
-
-        # Koordinat y membesar ke bawah; dibalik agar bahu naik (tarik napas) = positif.
-        # Dinormalisasi terhadap lebar bahu agar tahan terhadap perubahan jarak duduk.
-        y_mid = 0.5 * (ly + ry)
-        signal_value = -y_mid / shoulder_width
-
-        analysis = self._analyzer.push(timestamp_ms / 1000.0, signal_value)
-        points: list[TrackedPoint] = [
-            {"x": lx, "y": ly, "label": "Bahu Kiri"},
-            {"x": rx, "y": ry, "label": "Bahu Kanan"},
-        ]
-
-        return {
-            "status": analysis.status,
-            "statusMessage": analysis.status_message,
-            "bpm": analysis.bpm,
-            "trackedPoints": points,
-            "trackedBox": None,
-            "rawSignal": analysis.raw_signal,
-            "filteredSignal": analysis.filtered_signal,
-            "fps": fps,
-        }
-
-    @staticmethod
-    def _no_target(message: str, fps: float) -> FrameOutput:
-        return {
-            "status": "no_target",
-            "statusMessage": message,
-            "bpm": None,
-            "trackedPoints": [],
-            "trackedBox": None,
-            "rawSignal": [],
-            "filteredSignal": [],
-            "fps": fps,
-        }
+    points: list[TrackedPoint] = [
+        {"x": float(p_left[0]), "y": float(p_left[1]), "label": "Bahu Kiri"},
+        {"x": float(p_right[0]), "y": float(p_right[1]), "label": "Bahu Kanan"},
+    ]
+    return make_frame_output(
+        analysis.status,
+        analysis.status_message,
+        fps,
+        bpm=analysis.bpm,
+        points=points,
+        raw=analysis.raw_signal,
+        filtered=analysis.filtered_signal,
+    )

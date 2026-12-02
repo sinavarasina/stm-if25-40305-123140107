@@ -1,3 +1,4 @@
+from contracts.factory import make_frame_output
 from contracts.types import (
     FrameOutput,
     NormalizedRect,
@@ -16,4 +17,5 @@ __all__ = [
     "SignalSample",
     "TrackedPoint",
     "TrackingMethod",
+    "make_frame_output",
 ]

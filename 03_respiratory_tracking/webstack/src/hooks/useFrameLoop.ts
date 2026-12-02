@@ -2,11 +2,11 @@ import * as Comlink from 'comlink'
 import { useEffect, useRef } from 'react'
 import type { RefObject } from 'react'
 import type { PoseLandmarker } from '@mediapipe/tasks-vision'
+import { createFrameGrabber } from '@/services/camera/frameGrabber'
 import { detectPoseLandmarks } from '@/services/pose'
 import type {
   FrameOutput,
   NormalizedRect,
-  PoseLandmark,
   TrackingMethod,
 } from '@/types/tracker'
 import type { PyodideClient } from '@/workers/pyodide'
@@ -26,42 +26,19 @@ interface UseFrameLoopOptions {
   onError: (message: string) => void
 }
 
-export function useFrameLoop({
-  enabled,
-  videoRef,
-  clientRef,
-  landmarkerRef,
-  method,
-  roi,
-  onOutput,
-  onError,
-}: UseFrameLoopOptions): void {
-  const methodRef = useRef(method)
-  const roiRef = useRef(roi)
-  const onOutputRef = useRef(onOutput)
-  const onErrorRef = useRef(onError)
+export function useFrameLoop(options: UseFrameLoopOptions): void {
+  const { enabled, videoRef, clientRef, landmarkerRef } = options
+  const latestRef = useRef(options)
 
   useEffect(() => {
-    methodRef.current = method
-  }, [method])
-
-  useEffect(() => {
-    roiRef.current = roi
-  }, [roi])
-
-  useEffect(() => {
-    onOutputRef.current = onOutput
-    onErrorRef.current = onError
-  }, [onOutput, onError])
+    latestRef.current = options
+  })
 
   useEffect(() => {
     if (!enabled) return
 
-    const canvas = document.createElement('canvas')
-    canvas.width = CAPTURE_WIDTH
-    canvas.height = CAPTURE_HEIGHT
-    const ctx = canvas.getContext('2d', { willReadFrequently: true })
-    if (!ctx) return
+    const grabber = createFrameGrabber(CAPTURE_WIDTH, CAPTURE_HEIGHT)
+    if (!grabber) return
 
     let rafId = 0
     let inFlight = false
@@ -73,6 +50,7 @@ export function useFrameLoop({
 
       const video = videoRef.current
       const client = clientRef.current
+      const { method, roi, onOutput, onError } = latestRef.current
 
       if (
         !inFlight &&
@@ -82,13 +60,11 @@ export function useFrameLoop({
         now - lastSentMs >= TARGET_INTERVAL_MS
       ) {
         lastSentMs = now
-        ctx.drawImage(video, 0, 0, CAPTURE_WIDTH, CAPTURE_HEIGHT)
-        const bytes = ctx.getImageData(0, 0, CAPTURE_WIDTH, CAPTURE_HEIGHT).data
-
-        let poseLandmarks: PoseLandmark[] | null = null
-        if (methodRef.current === 'pose' && landmarkerRef.current) {
-          poseLandmarks = detectPoseLandmarks(landmarkerRef.current, video, now)
-        }
+        const bytes = grabber.grab(video)
+        const poseLandmarks =
+          method === 'pose' && landmarkerRef.current
+            ? detectPoseLandmarks(landmarkerRef.current, video, now)
+            : null
 
         inFlight = true
         client.api
@@ -96,20 +72,16 @@ export function useFrameLoop({
             width: CAPTURE_WIDTH,
             height: CAPTURE_HEIGHT,
             timestampMs: now,
-            method: methodRef.current,
-            roi: roiRef.current,
+            method,
+            roi,
             poseLandmarks,
           })
           .then((result) => {
-            if (!cancelled) {
-              onOutputRef.current(result)
-            }
+            if (!cancelled) onOutput(result)
           })
           .catch((err: unknown) => {
             if (!cancelled) {
-              onErrorRef.current(
-                err instanceof Error ? err.message : String(err),
-              )
+              onError(err instanceof Error ? err.message : String(err))
             }
           })
           .finally(() => {
@@ -121,7 +93,6 @@ export function useFrameLoop({
     }
 
     rafId = requestAnimationFrame(tick)
-
     return () => {
       cancelled = true
       cancelAnimationFrame(rafId)

@@ -1,9 +1,15 @@
-from dataclasses import dataclass
+from collections import deque
+from dataclasses import dataclass, field
 
 import numpy as np
 from contracts import PipelineStatus, SignalSample
 
-from signal_proc.buffer import SignalBuffer
+from signal_proc.buffer import (
+    SampleDeque,
+    append_sample,
+    buffer_arrays,
+    buffer_duration,
+)
 from signal_proc.estimator import estimate_bpm_fft
 from signal_proc.preprocess import preprocess_signal, resample_uniform
 
@@ -15,6 +21,20 @@ class AnalysisResult:
     bpm: float | None
     raw_signal: list[SignalSample]
     filtered_signal: list[SignalSample]
+
+
+@dataclass
+class AnalyzerState:
+    window_sec: float = 25.0
+    min_window_sec: float = 10.0
+    target_fs: float = 15.0
+    low_hz: float = 0.1
+    high_hz: float = 0.7
+    update_interval_sec: float = 0.5
+    bpm_ema_alpha: float = 0.25
+    samples: SampleDeque = field(default_factory=deque)
+    last_estimate_sec: float | None = None
+    smoothed_bpm: float | None = None
 
 
 def _to_chart_samples(
@@ -33,94 +53,70 @@ def _to_chart_samples(
     ]
 
 
-class RespiratoryAnalyzer:
-    """Pipeline sinyal: buffer -> resample -> detrend + bandpass -> estimasi BPM."""
+def analyze_sample(
+    state: AnalyzerState,
+    timestamp_sec: float,
+    value: float,
+) -> AnalysisResult:
+    """Jalankan pipa sinyal: buffer -> resample -> detrend + bandpass -> BPM."""
+    append_sample(state.samples, timestamp_sec, value, window_sec=state.window_sec)
+    duration = buffer_duration(state.samples)
 
-    def __init__(
-        self,
-        window_sec: float = 25.0,
-        min_window_sec: float = 10.0,
-        target_fs: float = 15.0,
-        low_hz: float = 0.1,
-        high_hz: float = 0.7,
-        update_interval_sec: float = 0.5,
-        bpm_ema_alpha: float = 0.25,
-    ) -> None:
-        self._buffer = SignalBuffer(window_sec=window_sec)
-        self._min_window_sec = min_window_sec
-        self._target_fs = target_fs
-        self._low_hz = low_hz
-        self._high_hz = high_hz
-        self._update_interval_sec = update_interval_sec
-        self._bpm_ema_alpha = bpm_ema_alpha
-        self._last_estimate_sec: float | None = None
-        self._smoothed_bpm: float | None = None
+    times, values = buffer_arrays(state.samples)
+    t_u, v_u = resample_uniform(times, values, target_fs=state.target_fs)
+    raw_detrended, filtered = preprocess_signal(
+        v_u,
+        fs=state.target_fs,
+        low_hz=state.low_hz,
+        high_hz=state.high_hz,
+    )
 
-    def reset(self) -> None:
-        self._buffer.reset()
-        self._last_estimate_sec = None
-        self._smoothed_bpm = None
+    raw_samples = _to_chart_samples(t_u, raw_detrended)
+    filtered_samples = _to_chart_samples(t_u, filtered)
 
-    def push(self, timestamp_sec: float, value: float) -> AnalysisResult:
-        self._buffer.append(timestamp_sec, value)
-        duration = self._buffer.duration_sec
-
-        times, values = self._buffer.to_arrays()
-        t_u, v_u = resample_uniform(times, values, target_fs=self._target_fs)
-        raw_detrended, filtered = preprocess_signal(
-            v_u,
-            fs=self._target_fs,
-            low_hz=self._low_hz,
-            high_hz=self._high_hz,
-        )
-
-        raw_samples = _to_chart_samples(t_u, raw_detrended)
-        filtered_samples = _to_chart_samples(t_u, filtered)
-
-        if duration < self._min_window_sec:
-            remaining = max(1, int(round(self._min_window_sec - duration)))
-            return AnalysisResult(
-                status="collecting",
-                status_message=f"Mengumpulkan data ({remaining} detik lagi)...",
-                bpm=None,
-                raw_signal=raw_samples,
-                filtered_signal=filtered_samples,
-            )
-
-        should_update = (
-            self._last_estimate_sec is None
-            or (timestamp_sec - self._last_estimate_sec) >= self._update_interval_sec
-        )
-        if should_update:
-            self._last_estimate_sec = timestamp_sec
-            inst_bpm = estimate_bpm_fft(
-                filtered,
-                fs=self._target_fs,
-                low_hz=self._low_hz,
-                high_hz=self._high_hz,
-            )
-            if inst_bpm is not None:
-                if self._smoothed_bpm is None:
-                    self._smoothed_bpm = inst_bpm
-                else:
-                    a = self._bpm_ema_alpha
-                    self._smoothed_bpm = round(
-                        (1.0 - a) * self._smoothed_bpm + a * inst_bpm, 1
-                    )
-
-        if self._smoothed_bpm is None:
-            return AnalysisResult(
-                status="collecting",
-                status_message="Menunggu sinyal napas stabil...",
-                bpm=None,
-                raw_signal=raw_samples,
-                filtered_signal=filtered_samples,
-            )
-
+    if duration < state.min_window_sec:
+        remaining = max(1, int(round(state.min_window_sec - duration)))
         return AnalysisResult(
-            status="ready",
-            status_message="Pelacakan aktif.",
-            bpm=self._smoothed_bpm,
+            status="collecting",
+            status_message=f"Mengumpulkan data ({remaining} detik lagi)...",
+            bpm=None,
             raw_signal=raw_samples,
             filtered_signal=filtered_samples,
         )
+
+    due = (
+        state.last_estimate_sec is None
+        or (timestamp_sec - state.last_estimate_sec) >= state.update_interval_sec
+    )
+    if due:
+        state.last_estimate_sec = timestamp_sec
+        inst_bpm = estimate_bpm_fft(
+            filtered,
+            fs=state.target_fs,
+            low_hz=state.low_hz,
+            high_hz=state.high_hz,
+        )
+        if inst_bpm is not None:
+            a = state.bpm_ema_alpha
+            state.smoothed_bpm = (
+                inst_bpm
+                if state.smoothed_bpm is None
+                else round((1.0 - a) * state.smoothed_bpm + a * inst_bpm, 1)
+            )
+
+    if state.smoothed_bpm is None:
+        return AnalysisResult(
+            status="collecting",
+            status_message="Menunggu sinyal napas stabil...",
+            bpm=None,
+            raw_signal=raw_samples,
+            filtered_signal=filtered_samples,
+        )
+
+    return AnalysisResult(
+        status="ready",
+        status_message="Pelacakan aktif.",
+        bpm=state.smoothed_bpm,
+        raw_signal=raw_samples,
+        filtered_signal=filtered_samples,
+    )

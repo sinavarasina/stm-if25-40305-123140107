@@ -3,13 +3,13 @@
 from collections.abc import Sequence
 
 from contracts import FrameOutput, NormalizedRect, PoseLandmark, TrackingMethod
-from tracking import RespiratorySession
+from tracking import SessionState, reset_session, step_session
 
-_session = RespiratorySession()
+_state = SessionState()
 
 
 def reset(method: TrackingMethod | None = None) -> None:
-    _session.reset(method)
+    reset_session(_state, method)
 
 
 def process_frame(
@@ -21,7 +21,8 @@ def process_frame(
     roi: NormalizedRect | None = None,
     pose_landmarks: Sequence[PoseLandmark] | None = None,
 ) -> FrameOutput:
-    return _session.process_frame(
+    return step_session(
+        _state,
         rgba_bytes=rgba_bytes,
         width=width,
         height=height,

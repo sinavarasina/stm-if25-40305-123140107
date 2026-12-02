@@ -3,7 +3,7 @@ import math
 import cv2
 import numpy as np
 from contracts import NormalizedRect, PoseLandmark
-from tracking import FpsMeter, RespiratorySession
+from tracking import FpsState, SessionState, step_session, tick_fps
 
 
 def _dummy_rgba(width: int = 64, height: int = 48) -> bytes:
@@ -40,15 +40,16 @@ def _pose_landmarks_at(y: float, visibility: float = 0.99) -> list[PoseLandmark]
     return landmarks
 
 
-def test_fps_meter_tracks_interval() -> None:
-    meter = FpsMeter()
-    assert meter.tick(1000.0) == 0.0
-    assert meter.tick(1050.0) == 20.0
+def test_tick_fps_tracks_interval() -> None:
+    state = FpsState()
+    assert tick_fps(state, 1000.0) == 0.0
+    assert tick_fps(state, 1050.0) == 20.0
 
 
 def test_classic_waiting_without_roi() -> None:
-    session = RespiratorySession()
-    out = session.process_frame(
+    state = SessionState()
+    out = step_session(
+        state,
         rgba_bytes=_dummy_rgba(),
         width=64,
         height=48,
@@ -61,7 +62,7 @@ def test_classic_waiting_without_roi() -> None:
 
 
 def test_classic_tracks_vertical_oscillation_bpm() -> None:
-    session = RespiratorySession()
+    state = SessionState()
     roi: NormalizedRect = {"x": 0.15, "y": 0.25, "width": 0.7, "height": 0.5}
     target_bpm = 15.0
     freq_hz = target_bpm / 60.0
@@ -70,7 +71,8 @@ def test_classic_tracks_vertical_oscillation_bpm() -> None:
     for i in range(240):
         t_sec = i / 15.0
         y_offset = 6.0 * math.sin(2.0 * math.pi * freq_hz * t_sec)
-        out = session.process_frame(
+        out = step_session(
+            state,
             rgba_bytes=_textured_shoulder_frame(y_offset),
             width=160,
             height=120,
@@ -87,8 +89,9 @@ def test_classic_tracks_vertical_oscillation_bpm() -> None:
 
 
 def test_pose_rejects_low_visibility() -> None:
-    session = RespiratorySession()
-    out = session.process_frame(
+    state = SessionState()
+    out = step_session(
+        state,
         rgba_bytes=_dummy_rgba(),
         width=64,
         height=48,
@@ -101,7 +104,7 @@ def test_pose_rejects_low_visibility() -> None:
 
 
 def test_pose_tracks_shoulder_oscillation_bpm() -> None:
-    session = RespiratorySession()
+    state = SessionState()
     target_bpm = 18.0
     freq_hz = target_bpm / 60.0
 
@@ -109,7 +112,8 @@ def test_pose_tracks_shoulder_oscillation_bpm() -> None:
     for i in range(240):
         t_sec = i / 15.0
         y = 0.5 - 0.02 * math.sin(2.0 * math.pi * freq_hz * t_sec)
-        out = session.process_frame(
+        out = step_session(
+            state,
             rgba_bytes=_dummy_rgba(),
             width=64,
             height=48,
