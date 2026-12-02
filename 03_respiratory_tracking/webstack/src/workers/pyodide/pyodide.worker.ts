@@ -1,14 +1,19 @@
 import * as Comlink from 'comlink'
 import { version } from 'pyodide'
-import { helloHandler } from './handlers/hello'
-import { getPyodide } from './runtime'
+import { pipelineHandler } from './handlers/pipeline'
+import { getPyodide, setWorkerLogger } from './runtime'
+import type { WorkerLogCallback } from './runtime'
 
 const api = {
   version,
-  async init(): Promise<void> {
+  async init(onLog?: WorkerLogCallback): Promise<void> {
+    if (onLog) {
+      setWorkerLogger(onLog)
+    }
     await getPyodide()
   },
-  greet: helloHandler.greet,
+  reset: pipelineHandler.reset,
+  processFrame: pipelineHandler.processFrame,
 }
 
 export type PyodideWorkerApi = typeof api
