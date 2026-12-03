@@ -4,7 +4,7 @@
 > Tugas ini dikerjakan dengan bantuan LLM menggunakan [GEMINI, WORK, NEON medium](https://share.gemini.google/xXMOlJDa3sTb) dan `agy-cli` untuk kode.
 
 - **URL App:** https://sinavarasina.github.io/stm-if25-40305-123140107/
-- **Video Demo:** https://youtu.be/9i3Y93RkRDE
+- **Video Demo:** https://youtu.be/S2dqcl-h8dE
 
 ## Cara Pakai
 
