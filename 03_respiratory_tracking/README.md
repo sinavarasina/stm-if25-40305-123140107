@@ -24,7 +24,26 @@ Webcam (RGBA)
 Sliding Window (25 dtk) -> Resampling (15 Hz) -> Linear Detrend -> Band-pass Butterworth (0.1-0.7 Hz, SOS) -> Periodogram Hann -> EMA -> BPM
 ```
 
-_(TODO: lengkapi penjelasan alasan tiap langkah dengan bahasa sendiri.)_
+Metode A (Klasik):  
+1. Grayscale: karena grayscale sudah cukup untuk tracking pergerakan berdasarkan intensitas cahaya jadi tidak perlu RGB, dan komputasi lebih murah.  
+2. GaussianBlur: untuk meredam noise grain dari sensor kamera agar tidak dianggap seperti sudut palso atau membuat pelacakan bergetar.  
+3. CLAHE: meratakan kontras lokal pada area di bahu agar tepi bahu tetap jelas meski pencahayaan ruangan berubah atau baju gelap.  
+4. GoodFeaturesToTrack: memilih hingga (maks 25) titik sudut yang kuat dalam frame dalam kotak ROI.  
+5. Lucas-Kanade: melacak perpindahan titik titik tersebut dari frame sebelumnya ke frame sekarang.  
+6. median dy -> y(t): mengambil nilai median dari gerak vertikal agar tidak rentan terhadap 1-2 titik liar/outlier, lalu membalik tanda -dy agar bahu naik bernilai positif, lalu di append/akumulasi menjadi sinyal di posisi y(t).  
+
+Metode B (Pose):  
+1. MediaPipe Pose (titik 11 & 12): mendeteksi secara langsung koordinat di bahu kiri (11) dan bahu kanan (12) secara otomatis tanpa perlu membuat ROI manual.  
+2. Cek visibility: mengabaikan frame ketika bahu tidak terliohat jelas (visibility < 0.5) agar koordinat tebakan tidak salah dan merusak buffer sinyal.  
+3. (-(y_kiri + y_kanan) / 2) / lebar_bahu -> y(t): rata rata tinggi kedua bahu (untuk menggabungkan nilai vertikal kedua bahu agar tetap stabil saat terjadi kemiringan namun tetap bertambah dan menurut ketika respirasi <karena 22 nya naik turun>), lalu minus agar arahnya berubah (tarik nafas nilai nya y naik, karena komputer y0 nya terkecil di atas), terakhir lebar bahu untuk normalisasi agar sinyal tetap konsisten meski jarak duduk dari kamera berubah.  
+
+Pengolahan Sinyal & Estimasi BPM:  
+- Sliding window (25s): menyimpan historu 25 detik terakhir (minimal 10 sebelum dihitung) karena perlu beberapa sikls untuk baca pola periodiknya.  
+- Resample (15Hz): FPS webcam tidak konstan, sedangakn filter digital dan FFT mewajibkan jarak antar sample yang sama; 15 Hz cukup diatas ambang batas Teorema Nyquist-Shannon untuk nafas (~0.7Hz).  
+- Linear Detrend: membuang drift akibat posture tubuh perlahan bergeser.  
+- Butterworth Band-pass (0.1 - 0.7 Hz, SOS): filter agar mengambil nafas manusia (6-42 nafas/menit), dan membuang noise lambat (<0.1Hz) ataupun noise cepat (>0,7Hz). Bentuk SOS + sosfiltfilt agar stabil dan tidak meggeser fase di grafik.  
+- Periodogram Hann: mengubah sinyal waktu menjadi spektrum daya frekuensi untuk mencari frekuensi domain nafas. Hann Window mengurangi kebocoran spektrum di tepi window, dan zero padding membuat resolusi BPM makin halus.  
+- EMA -> BPM: mengalikan frekuensi puncak dengan 60 untuk mendapatkan BPM (Breath Per Minute), lalu di smoothing pakai Exponential Moving Average agar angka tidak tampak loncat loncat.  
 
 ### Parameter Utama
 
