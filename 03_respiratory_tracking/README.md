@@ -64,15 +64,25 @@ Pengolahan Sinyal & Estimasi BPM:
 
 ## Uji Mandiri
 
-| Kondisi | Manual (BPM) | Klasik (BPM) | Galat Klasik | Pose (BPM) | Galat Pose |
-|---|---:|---:|---:|---:|---:|
-| Napas pelan | - | - | - | - | - |
-| Napas normal | - | - | - | - | - |
-| Napas cepat | - | - | - | - | - |
+| Metode | Kondisi | Manual (BPM) | Aplikasi (BPM) | Galat (BPM) |
+|---|---|---:|---:|---:|
+| Metode A (Klasik) | Napas lambat | 18 | 18.4 | 0.4 |
+| Metode A (Klasik) | Napas cepat | 23 | 24.6 | 1.6 |
+| Metode B (Pose) | Napas lambat | 16 | 15.4 | 0.6 |
+| Metode B (Pose) | Napas cepat | 27 | 26.4 | 0.6 |
 
 ## Kesimpulan & Keterbatasan
 
-_(TODO: isi kesimpulan metode/preprocessing terbaik dan keterbatasan dari hasil uji mandiri.)_
+### Kesimpulan
+
+- **Metode terbaik:** **Metode B (Pose)** lebih stabil dan akurat (galat konsisten `0.6` BPM pada napas lambat maupun cepat) dibandingkan **Metode A (Klasik)** (galat rata-rata `1.0` BPM, dengan galat naik hingga `1.6` BPM saat napas cepat) serta tidak memerlukan pemilihan ROI manual.
+- **Pengaruh preprocessing:** Kombinasi `Resampling (15 Hz) -> Linear Detrend -> Band-pass Butterworth (0.1-0.7 Hz, SOS)` berhasil menghilangkan drift postur dan noise frekuensi tinggi (terlihat pada perbandingan garis `Mentah` vs `Terfilter`), sehingga puncak frekuensi napas terbaca jelas oleh Periodogram Hann.
+
+### Keterbatasan
+
+- Membutuhkan waktu inisialisasi minimal ~10 detik sebelum angka BPM pertama muncul.
+- Sensitif terhadap gerakan tubuh besar (bergeser, menoleh, berbicara) yang mengacaukan sinyal napas sementara.
+- Pada Metode A (Klasik), pelacakan Lucas-Kanade bergantung pada kontras/tekstur tepi bahu di dalam ROI dan pencahayaan ruangan yang cukup.
 
 ## Struktur Direktori
 
